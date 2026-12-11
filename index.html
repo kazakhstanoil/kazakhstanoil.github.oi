@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="origin">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KAZAKHSTAN OIL - Global Commodity Exchange - Live Map of Product Requests</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+<style>
+:root{--pur:#5b2a86;--pur2:#4b4a9a;--yel:#f4b942;--teal:#2fb8a6}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;font:15px/1.4 Arial,Helvetica,sans-serif;background:#fff}
+header{background:var(--pur);color:#fff;padding:6px 10px 8px}
+h1{margin:0;font-size:17px;letter-spacing:.01em}
+header p{margin:2px 0 6px;font-size:13px;color:#e6dcf3}
+.banner{background:var(--pur2);border:1px solid var(--teal);border-radius:8px;padding:5px 10px;font-weight:700;font-size:13px;margin-bottom:7px}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:5px;font-size:13px}
+.row>b{margin-right:2px}
+.chip{border:1px solid #9b7fc4;background:transparent;color:#fff;border-radius:999px;padding:4px 11px;cursor:pointer;font:inherit}
+.chip small{opacity:.8}
+.chip[aria-pressed=true]{background:var(--yel);border-color:var(--yel);color:#222;font-weight:700}
+.chip:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#map{flex:1;min-height:0}
+.pin{width:32px;height:32px;border-radius:50%;border:3px solid #fff;display:grid;place-items:center;font-size:15px;color:#fff;box-shadow:0 0 0 3px rgba(0,0,0,.18),0 1px 5px #0007}
+.port{background:#1b1b3a;border-color:var(--yel);color:var(--yel)}
+.legend{background:#fff;color:#111;padding:8px 10px;border-radius:8px;border:2px solid var(--pur);font-size:13px;max-width:230px}
+.legend div{display:flex;align-items:center;gap:7px;margin:3px 0}
+.legend i{width:13px;height:13px;border-radius:50%;display:inline-block}
+.legend p{margin:6px 0 0;font-size:11px;color:#555}
+.pop{min-width:220px;color:#111}
+.pop h3{margin:0 0 4px;font-size:16px}
+.pop .ref{font-size:12px;margin:6px 0 8px}
+.pop .tag{display:inline-block;background:#fff3cd;border:1px solid #e0b84a;border-radius:6px;padding:1px 6px;font-size:12px;margin-top:4px}
+.btn{display:inline-block;background:#22c55e;color:#0b3d1f;font-weight:700;border-radius:6px;padding:8px 14px;text-decoration:none}
+.share{margin-top:8px;font-size:13px}
+.share a{display:inline-block;padding:3px 9px;border-radius:999px;color:#fff;text-decoration:none;font-weight:700;margin:2px 2px 0 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>KAZAKHSTAN OIL – GLOBAL COMMODITY EXCHANGE</h1>
+  <p>Available products – 5 major international oil ports. Total: <span id="total">30</span> requests. Tap a point to see product, port and quantity, then message us on WhatsApp. Use the layers button (top right) for satellite view.</p>
+  <div class="banner">Message us on WhatsApp to confirm quantity, grade, port and availability for any point.</div>
+  <div class="row" id="ports"><b>Port:</b></div>
+  <div class="row" id="prods"><b>Product:</b></div>
+</header>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+if(!window.L){document.getElementById("map").innerHTML="<p style='padding:20px'>The map library could not load. Check your internet connection or ad-blocker, then reload.</p>";throw new Error("Leaflet missing")}
+const WHATSAPP="16802169359";
+const CATS={
+  petroleum:{label:"Petroleum products",color:"#d9480f",icon:"⛽"},
+  fert:{label:"Urea / fertilizer",color:"#1c7ed6",icon:"U"},
+  gas:{label:"Gas (LPG)",color:"#0ca5b0",icon:"🔥"},
+  other:{label:"Other (petcoke)",color:"#6b7a8c",icon:"●"}
+};
+/* Port reference points (approximate). Not owned or operated by KAZAKHSTAN OIL. */
+const PORTS=[
+ {k:"Rotterdam",name:"Port of Rotterdam, Netherlands",c:[51.9535,4.0150],z:13},
+ {k:"Fujairah",name:"Port of Fujairah, United Arab Emirates",c:[25.1250,56.3600],z:13},
+ {k:"Houston",name:"Port of Houston, United States",c:[29.7280,-95.1800],z:12},
+ {k:"Singapore",name:"Port of Singapore, Singapore",c:[1.2700,103.7100],z:12},
+ {k:"Ras Tanura",name:"Ras Tanura Oil Terminal, Saudi Arabia",c:[26.6400,50.1600],z:13}
+];
+/* Put a ref here ONLY after you have verified that stock (example: "KO-ROT-01"). Verified ones show "Confirmed stock". */
+const CONFIRMED=[];
+/* Assigned display date per reference (DD/MM/YYYY). Not an independently verified enquiry-received date. Any ref not listed uses DEFAULT_DATE. Example: {"KO-ROT-01":"05/12/2026"} */
+const DEFAULT_DATE="11/12/2026";
+const DATES={
+  "KO-ROT-01":"07/12/2026",
+  "KO-ROT-02":"11/12/2026",
+  "KO-ROT-03":"05/12/2026",
+  "KO-ROT-04":"09/12/2026",
+  "KO-ROT-05":"06/12/2026",
+  "KO-ROT-06":"10/12/2026",
+  "KO-FUJ-07":"04/12/2026",
+  "KO-FUJ-08":"08/12/2026",
+  "KO-FUJ-09":"11/12/2026",
+  "KO-FUJ-10":"06/12/2026",
+  "KO-FUJ-11":"09/12/2026",
+  "KO-FUJ-12":"05/12/2026",
+  "KO-HOU-13":"07/12/2026",
+  "KO-HOU-14":"10/12/2026",
+  "KO-HOU-15":"04/12/2026",
+  "KO-HOU-16":"08/12/2026",
+  "KO-HOU-17":"11/12/2026",
+  "KO-HOU-18":"06/12/2026",
+  "KO-SIN-19":"09/12/2026",
+  "KO-SIN-20":"05/12/2026",
+  "KO-SIN-21":"07/12/2026",
+  "KO-SIN-22":"10/12/2026",
+  "KO-SIN-23":"04/12/2026",
+  "KO-SIN-24":"08/12/2026",
+  "KO-RAS-25":"11/12/2026",
+  "KO-RAS-26":"06/12/2026",
+  "KO-RAS-27":"09/12/2026",
+  "KO-RAS-28":"05/12/2026",
+  "KO-RAS-29":"07/12/2026",
+  "KO-RAS-30":"10/12/2026"
+};
+const D="EN590 10PPM Diesel";
+/* [product label, product filter group, quantity, category] */
+const REQ={
+ Rotterdam:[[D,"EN590 10PPM","100,000 MT","petroleum"],[D,"EN590 10PPM","150,000 MT","petroleum"],[D,"EN590 10PPM","200,000 MT","petroleum"],[D,"EN590 10PPM","300,000 MT","petroleum"],["Jet Fuel A1 91/91","Jet Fuel A1","2,000,000 Barrels","petroleum"],["LPG","LPG","100,000 MT","gas"]],
+ Fujairah:[[D,"EN590 10PPM","100,000 MT","petroleum"],[D,"EN590 10PPM","200,000 MT","petroleum"],[D,"EN590 10PPM","250,000 MT","petroleum"],[D,"EN590 10PPM","300,000 MT","petroleum"],["Jet Fuel A1","Jet Fuel A1","3,000,000 Barrels","petroleum"],["AGO","AGO","100,000 MT","petroleum"]],
+ Houston:[[D,"EN590 10PPM","100,000 MT","petroleum"],[D,"EN590 10PPM","150,000 MT","petroleum"],[D,"EN590 10PPM","200,000 MT","petroleum"],[D,"EN590 10PPM","300,000 MT","petroleum"],["Petroleum Coke (Petcoke)","Petcoke","100,000 MT","other"],["Bitumen","Bitumen","100,000 MT","petroleum"]],
+ Singapore:[[D,"EN590 10PPM","100,000 MT","petroleum"],[D,"EN590 10PPM","200,000 MT","petroleum"],[D,"EN590 10PPM","250,000 MT","petroleum"],[D,"EN590 10PPM","300,000 MT","petroleum"],["Jet Fuel Aviation Kerosene Colonial Grade 54","Jet Fuel A1","2,000,000 Barrels","petroleum"],["LPG","LPG","150,000 MT","gas"]],
+ "Ras Tanura":[[D,"EN590 10PPM","100,000 MT","petroleum"],[D,"EN590 10PPM","200,000 MT","petroleum"],[D,"EN590 10PPM","300,000 MT","petroleum"],["Urea","Urea","100,000 MT","fert"],["Bitumen","Bitumen","100,000 MT","petroleum"],["Virgin Fuel D6","Fuel D6","50,000,000 Gallons","petroleum"]]
+};
+/* Build the 30 requests, spread in a ring around each port point so every pin is clickable. */
+const OFFERS=[];let n=0;
+PORTS.forEach(p=>REQ[p.k].forEach((r,i)=>{
+  n++;const a=i*Math.PI/3, rad=p.z>=13?0.006:0.012;
+  OFFERS.push({n,port:p.k,portName:p.name,product:r[0],group:r[1],qty:r[2],cat:r[3],
+    lat:p.c[0]+rad*Math.sin(a),lng:p.c[1]+rad*Math.cos(a)/Math.cos(p.c[0]*Math.PI/180),
+    ref:"KO-"+p.k.slice(0,3).toUpperCase()+"-"+String(n).padStart(2,"0")});
+}));
+document.getElementById("total").textContent=OFFERS.length;
+
+const map=L.map("map",{worldCopyJump:true});
+const sat=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxZoom:18,attribution:"Imagery &copy; Esri"});
+const street=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:"&copy; OpenStreetMap contributors"});
+const esriStreet=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",{maxZoom:18,attribution:"Tiles &copy; Esri"});
+street.addTo(map);
+/* If OpenStreetMap tiles are blocked (for example when the file is opened from a computer), switch to Esri street tiles automatically. */
+let tileFails=0;
+street.on("tileerror",()=>{if(++tileFails===4&&map.hasLayer(street)){map.removeLayer(street);esriStreet.addTo(map)}});
+L.control.layers({"Street map":street,"Street map (Esri)":esriStreet,"Satellite (live port view)":sat},null,{position:"topright"}).addTo(map);
+const cluster=L.markerClusterGroup({maxClusterRadius:35});map.addLayer(cluster);
+PORTS.forEach(p=>L.marker(p.c,{icon:L.divIcon({className:"",html:'<div class="pin port" title="'+p.k+'">⚓</div>',iconSize:[32,32],iconAnchor:[16,16]})})
+ .bindPopup('<div class="pop"><h3>'+p.name+'</h3>Reference point only. Not owned or operated by KAZAKHSTAN OIL.</div>').addTo(map));
+
+const legend=L.control({position:"bottomleft"});
+legend.onAdd=()=>{const d=L.DomUtil.create("div","legend");
+ d.innerHTML="<b>Legend</b>"+Object.values(CATS).map(c=>'<div><i style="background:'+c.color+'"></i>'+c.label+"</div>").join("")+
+ '<div><i style="background:#1b1b3a;box-shadow:0 0 0 2px #f4b942"></i>Port reference point</div><p>Pin positions inside a port are approximate. Message us to confirm availability.</p>';return d};
+legend.addTo(map);
+
+let port="All",prod="All";
+const pops=o=>{
+ const link=location.href.split("#")[0]+"#req="+o.ref;
+ const msg="Hello, I am enquiring about "+o.ref+": "+o.product+", "+o.qty+", "+o.portName+".";
+ const sh=encodeURIComponent(o.product+" - "+o.port+" | KAZAKHSTAN OIL");
+ return '<div class="pop"><h3>'+o.product+'</h3>'+o.portName+'<br>Quantity: '+o.qty+'<br>Assigned Date: '+(DATES[o.ref]||DEFAULT_DATE)+'<br><span class="tag">'+(CONFIRMED.includes(o.ref)?"Confirmed stock – available":"Open enquiry – confirm availability")+'</span>'+
+ '<div class="ref">'+o.ref+'</div><a class="btn" target="_blank" rel="noopener" href="https://wa.me/'+WHATSAPP+'?text='+encodeURIComponent(msg)+'">Respond on WhatsApp</a>'+
+ '<div class="share">Share this point: <a style="background:#25d366" target="_blank" rel="noopener" href="https://wa.me/?text='+sh+'%20'+encodeURIComponent(link)+'">WhatsApp</a>'+
+ '<a style="background:#1877f2" target="_blank" rel="noopener" href="https://www.facebook.com/sharer/sharer.php?u='+encodeURIComponent(link)+'">Facebook</a>'+
+ '<a style="background:#229ed9" target="_blank" rel="noopener" href="https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+sh+'">Telegram</a></div></div>';
+};
+const pin=o=>L.divIcon({className:"",iconSize:[32,32],iconAnchor:[16,16],popupAnchor:[0,-14],
+ html:'<div class="pin" style="background:'+CATS[o.cat].color+'">'+CATS[o.cat].icon+'</div>'});
+const chip=(box,label,count,pressed,fn)=>{const b=document.createElement("button");b.className="chip";b.setAttribute("aria-pressed",pressed);
+ b.innerHTML=label+(count!=null?" <small>"+count+"</small>":"");b.onclick=fn;box.appendChild(b)};
+
+function render(){
+  cluster.clearLayers();
+  OFFERS.filter(o=>(port==="All"||o.port===port)&&(prod==="All"||o.group===prod)).forEach(o=>{
+    const m=L.marker([o.lat,o.lng],{icon:pin(o)}).bindPopup(pops(o));m._ref=o.ref;cluster.addLayer(m)});
+  const pb=document.getElementById("ports");pb.innerHTML="<b>Port:</b>";
+  chip(pb,"All ports",OFFERS.length,port==="All",()=>{port="All";fly();render()});
+  PORTS.forEach(p=>chip(pb,p.k,OFFERS.filter(o=>o.port===p.k&&(prod==="All"||o.group===prod)).length,port===p.k,()=>{port=p.k;fly();render()}));
+  const rb=document.getElementById("prods");rb.innerHTML="<b>Product:</b>";
+  const inPort=OFFERS.filter(o=>port==="All"||o.port===port);
+  chip(rb,"All",inPort.length,prod==="All",()=>{prod="All";render()});
+  [...new Set(OFFERS.map(o=>o.group))].forEach(g=>{const c=inPort.filter(o=>o.group===g).length;if(c)chip(rb,g,c,prod===g,()=>{prod=g;render()})});
+}
+function fly(){
+  if(port==="All"){map.setView([28,45],2);return}
+  const p=PORTS.find(x=>x.k===port);map.setView(p.c,p.z);
+}
+port="Rotterdam";fly();render();
+const h=location.hash.match(/req=([\w-]+)/);
+if(h){const o=OFFERS.find(x=>x.ref===h[1]);if(o){port=o.port;fly();render();cluster.eachLayer(l=>{if(l._ref===o.ref)cluster.zoomToShowLayer(l,()=>l.openPopup())})}}
+</script>
+</body>
+</html>
